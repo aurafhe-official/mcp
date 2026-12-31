@@ -17,3 +17,26 @@ keys/
 *.tsbuildinfo
 coverage/
 .DS_Store
+
+# Private build outputs and credentials
+*.wasm
+*.so.*
+*.node
+*.a
+*.bin
+*.exe
+*.pdb
+*.p12
+*.pfx
+*.zip
+*.7z
+*.tar
+*.tar.gz
+*.map
+testkeys/
+native/
+private/
+skb
+pkb
+dictb
+*.kxxopt

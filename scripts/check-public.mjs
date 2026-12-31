@@ -1,0 +1,82 @@
+// Data-only checks. No package scripts or project dependencies are loaded.
+import {execFileSync} from 'node:child_process'
+import {readFileSync, lstatSync, readdirSync} from 'node:fs'
+import {fileURLToPath} from 'node:url'
+import {join, relative} from 'node:path'
+import {createHash} from 'node:crypto'
+import {TextDecoder} from 'node:util'
+const root=fileURLToPath(new URL('../',import.meta.url))
+const policy=JSON.parse(readFileSync(join(root,'scripts/public-files.json'),'utf8'))
+const approved=new Set(policy.paths)
+const git=(...args)=>execFileSync('git',args,{cwd:root,maxBuffer:8*1024*1024,stdio:['ignore','pipe','ignore']})
+const records=buf=>buf.toString().split('\0').filter(Boolean)
+function stop(reason){console.error('Public release blocked. '+reason+'. Inspect the changed files locally.');process.exit(1)}
+function check(name,data){
+  if(!approved.has(name))stop('Unexpected file')
+  const hash=policy.images[name]
+  if(hash){
+    if(createHash('sha256').update(data).digest('hex')!==hash)stop('Unreviewed image')
+    return
+  }
+  if(data.length>1048576||data.includes(0))stop('Binary or oversized content')
+  let text
+  try{text=new TextDecoder('utf8',{fatal:true}).decode(data)}catch{stop('Expected UTF-8 text')}
+  if(/^(?:MZ|version https:\/\/git-lfs\.github\.com\/spec\/v1)/.test(text)||
+     /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|\b(?:github_pat_[a-zA-Z0-9_]{75,}|gh[pousr]_[a-zA-Z0-9]{36,}|AKIA[A-Z0-9]{16}|sk_live_[a-zA-Z0-9]{20,})/.test(text)||
+     /[A-Za-z0-9+/_=-]{2048,}/.test(text))stop('Possible secret or embedded payload')
+}
+function checkTree(ref){
+  const rows=ref==='index'?git('ls-files','--stage','-z'):git('ls-tree','-rz',ref)
+  for(const r of records(rows)){
+    const cut=r.indexOf('\t'),name=r.slice(cut+1)
+    const [mode,second,third]=r.slice(0,cut).split(' ')
+    if(!['100644','100755'].includes(mode)||!approved.has(name))stop('Unapproved path or file type')
+    if(ref==='index'&&third!=='0')stop('Unresolved merge')
+    const id=ref==='index'?second:third
+    if(Number(git('cat-file','-s',id))>4194304)stop('Oversize object')
+    check(name,git('cat-file','blob',id))
+  }
+}
+function pack(folder){
+  if(!Object.hasOwn(policy.packages,folder))stop('Unknown package')
+  const cwd=join(root,folder)
+  const files=policy.packages[folder]
+  const walk=(dir)=>{
+    for(const name of readdirSync(dir)){
+      const p=join(dir,name),s=lstatSync(p)
+      if(s.isSymbolicLink())stop('Symbolic link')
+      if(s.isDirectory()){walk(p);continue}
+      if(!s.isFile()||!files.includes(relative(cwd,p).replaceAll('\\','/')))stop('Unexpected package content')
+    }
+  }
+  for(const sub of new Set(files.filter(p=>p.includes('/')).map(p=>p.split('/')[0]))){
+    const path=join(cwd,sub)
+    if(!lstatSync(path).isDirectory())stop('Invalid package folder')
+    if(policy.includes[folder].includes(sub))walk(path)
+    else for(const n of readdirSync(path))if(n.endsWith('.md')&&!files.includes(sub+'/'+n))stop('Unexpected package document')
+  }
+  for(const p of files){
+    const path=join(cwd,p)
+    if(!lstatSync(path).isFile())stop('Missing package file')
+    check(relative(root,path).replaceAll('\\','/'),readFileSync(path))
+  }
+  const config=JSON.parse(readFileSync(join(cwd,'package.json'),'utf8'))
+  if(JSON.stringify(config.files)!==JSON.stringify(policy.includes[folder]))stop('Changed package selection')
+  for(const n of readdirSync(cwd))if(/^(readme|licen[cs]e)(\.|$)/i.test(n)&&!files.includes(n))stop('Extra package document')
+}
+try{
+  const [mode,arg]=process.argv.slice(2)
+  if(mode==='--pack')pack(arg)
+  else if(mode==='--pre-push'){
+    const checked=new Set()
+    for(const row of readFileSync(0,'utf8').trim().split('\n').filter(Boolean)){
+      const [,local,,remote]=row.split(' ')
+      if(/^0+$/.test(local))continue
+      if(![local,remote].every(x=>/^[a-f0-9]{40,64}$/.test(x)))stop('Invalid ref')
+      const pending=git('rev-list',local,...(/^0+$/.test(remote)?['--not','--remotes']:['^'+remote])).toString().trim().split('\n').filter(Boolean)
+      for(const id of [local,...pending])if(!checked.has(id)){checkTree(id);checked.add(id)}
+    }
+  }else if(!mode)checkTree('index')
+  else stop('Unknown mode')
+  if(mode!=='--pack')console.log('Public file checks passed')
+}catch{stop('Could not validate release')}
