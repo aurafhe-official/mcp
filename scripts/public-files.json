@@ -47,6 +47,7 @@
     "scripts/check-history.mjs",
     "scripts/check-public.mjs",
     "scripts/public-files.json",
+    "scripts/reviewed.json",
     "scripts/test.mjs",
     "scripts/verify-live.mjs",
     "scripts/verify-package.mjs",

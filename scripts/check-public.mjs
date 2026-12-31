@@ -8,11 +8,32 @@ import {TextDecoder} from 'node:util'
 const root=fileURLToPath(new URL('../',import.meta.url))
 const policy=JSON.parse(readFileSync(join(root,'scripts/public-files.json'),'utf8'))
 const approved=new Set(policy.paths)
+const reviewPath='scripts/reviewed.json'
+const reviewBytes=readFileSync(join(root,reviewPath))
+const reviewed=JSON.parse(reviewBytes.toString('utf8'))
+const digest=data=>createHash('sha256').update(data).digest('hex')
+if(!reviewBytes.equals(Buffer.from(JSON.stringify(reviewed,null,2)+'\n')))stop('Noncanonical review record')
+if(Object.keys(reviewed).sort().join(',')!=='files,outputs,wheel')stop('Invalid review fields')
+for(const [name,entry] of Object.entries(reviewed.files)){
+  if(!approved.has(name)||name===reviewPath||!/^100(644|755):[a-f0-9]{64}$/.test(entry))stop('Invalid file record')
+}
+for(const [name,entry] of Object.entries(reviewed.outputs)){
+  if(!approved.has(name)||!/^([a-f0-9]{64})$/.test(entry))stop('Invalid output record')
+}
+for(const [name,entry] of Object.entries(reviewed.wheel)){
+  if(!/^(aura_fhe\/(?:__init__|client)\.py|aura_fhe-0\.3\.0\.dist-info\/(?:METADATA|WHEEL|top_level\.txt|RECORD))$/.test(name)||!/^([a-f0-9]{64})$/.test(entry))stop('Invalid wheel record')
+}
 const git=(...args)=>execFileSync('git',args,{cwd:root,maxBuffer:8*1024*1024,stdio:['ignore','pipe','ignore']})
 const records=buf=>buf.toString().split('\0').filter(Boolean)
 function stop(reason){console.error('Public release blocked. '+reason+'. Inspect the changed files locally.');process.exit(1)}
 function check(name,data){
   if(!approved.has(name))stop('Unexpected file')
+  if(name===reviewPath){
+    if(!data.equals(reviewBytes))stop('Review record differs from checkout')
+  }else{
+    const expected=reviewed.files[name]?.slice(7)??reviewed.outputs[name]
+    if(!expected||digest(data)!==expected)stop('Content has no matching release approval')
+  }
   const hash=policy.images[name]
   if(hash){
     if(createHash('sha256').update(data).digest('hex')!==hash)stop('Unreviewed image')
@@ -27,18 +48,22 @@ function check(name,data){
 }
 function checkTree(ref){
   const rows=ref==='index'?git('ls-files','--stage','-z'):git('ls-tree','-rz',ref)
+  const expected=new Set([...Object.keys(reviewed.files),reviewPath])
   for(const r of records(rows)){
     const cut=r.indexOf('\t'),name=r.slice(cut+1)
     const [mode,second,third]=r.slice(0,cut).split(' ')
     if(!['100644','100755'].includes(mode)||!approved.has(name))stop('Unapproved path or file type')
+    if(!expected.delete(name)||mode!==(name===reviewPath?'100644':reviewed.files[name].slice(0,6)))stop('Unreviewed path or mode')
     if(ref==='index'&&third!=='0')stop('Unresolved merge')
     const id=ref==='index'?second:third
     if(Number(git('cat-file','-s',id))>4194304)stop('Oversize object')
     check(name,git('cat-file','blob',id))
   }
+  if(expected.size)stop('Reviewed file missing')
 }
 function pack(folder){
   if(!Object.hasOwn(policy.packages,folder))stop('Unknown package')
+  check('scripts/public-files.json',readFileSync(join(root,'scripts/public-files.json')))
   const cwd=join(root,folder)
   const files=policy.packages[folder]
   const walk=(dir)=>{
@@ -68,13 +93,16 @@ try{
   const [mode,arg]=process.argv.slice(2)
   if(mode==='--pack')pack(arg)
   else if(mode==='--pre-push'){
+    // A release checkout exports one reviewed snapshot. Development stays private.
     const checked=new Set()
     for(const row of readFileSync(0,'utf8').trim().split('\n').filter(Boolean)){
-      const [,local,,remote]=row.split(' ')
-      if(/^0+$/.test(local))continue
+      const [,local,target,remote]=row.split(' ')
+      if(target!=='refs/heads/main'||/^0+$/.test(remote)||/^0+$/.test(local))stop('Only updates to the existing main branch are supported')
       if(![local,remote].every(x=>/^[a-f0-9]{40,64}$/.test(x)))stop('Invalid ref')
-      const pending=git('rev-list',local,...(/^0+$/.test(remote)?['--not','--remotes']:['^'+remote])).toString().trim().split('\n').filter(Boolean)
-      for(const id of [local,...pending])if(!checked.has(id)){checkTree(id);checked.add(id)}
+      if(git('cat-file','-t',local).toString().trim()!=='commit')stop('Unexpected object')
+      const parents=git('show','-s','--format=%P',local).toString().trim()
+      if(parents!==remote)stop('Export exactly one commit directly on top of the public head')
+      if(!checked.has(local)){checkTree(local);checked.add(local)}
     }
   }else if(!mode)checkTree('index')
   else stop('Unknown mode')
