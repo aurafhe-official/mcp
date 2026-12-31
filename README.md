@@ -1,40 +1,22 @@
+<p align="center"><img src="https://raw.githubusercontent.com/aurafhe-official/mcp/main/docs/assets/aura.png" width="76" alt="AURA"></p>
+
 # AURA MCP
 
-**FHE is the foundation. Aura AI is the application. MCP connects your assistant to encrypted tools.**
+Connect an MCP assistant to AURA's encrypted computation tools. Start with a guided example, inspect supported operations and check whether the coprocessor is available.
 
-FHE lets software calculate with data in its encrypted form. Aura's flagship AI
-application gives that foundation a practical purpose: useful AI with a defined
-privacy and key-custody model. MCP is the connection from your assistant to the
-capabilities exposed here.
+**Developer preview** · Node.js 20+ · Synthetic examples only
 
-**Aura reports GPT-OSS-20B encrypted inference at 20+ tokens/second on one RTX PRO
-6000 Blackwell GPU**, with prompt read-in below 2.3 seconds. This is the website's
-internal benchmark, not a speed measured by this MCP or an independent validation.
-[Benchmark source and scope](https://afhe.io/#status).
+[Quickstart](docs/QUICKSTART.md) · [Tool reference](docs/PROTOCOL.md) · [Security model](docs/SECURITY-MODEL.md) · [中文](README.zh-CN.md)
 
-| Three ways to experience Aura | Where to go |
+| Start here | What you can verify |
 | --- | --- |
-| **1. Aura AI Chat — invitation-only**: a business question and a follow-up | [chat.afhe.io](https://chat.afhe.io) · [Request an invitation](mailto:gen@afhe.io?subject=Aura%20AI%20Chat%20invitation) · [Demo guide](docs/AI-DEMO.md) |
-| **2. Evaluate applications**: encrypted databases, messaging or private inference | [Arrange an evaluation](mailto:gen@afhe.io) |
-| **3. Learn and build through MCP** from Cursor, Claude Desktop or VS Code | [Install and connect](#install-and-connect) · [Application integration guide](docs/BUILD-WITH-AURA.md) |
+| [Install the adapter](#install-and-connect) | Generate configuration and discover tools locally. |
+| [Run a numeric lesson](#try-the-optional-learning-lesson) | Request an encrypted calculation when the coprocessor is available. The demo service controls its keys. |
+| [Inspect the 13 decision cases](https://github.com/genevaprojects/aura-sdk/tree/main/benchmarks) | Reproduce the separate order and lending workload. MCP does not run this benchmark. |
 
-[Understand the differences, keys and evidence](docs/EXPERIENCES.md). Start with
-the AI application for the product experience; use MCP to explore the supported
-numeric integration. **AI Chat is invitation-only.** Request an invitation or
-arranged demonstration via **gen@afhe.io**. The public MCP learning demo is open
-and does not require a Chat invitation.
+> **Use public samples only.** The adapter does not establish client-only key custody. Keep wallet secrets, customer data, private keys and engine implementations outside MCP prompts and public issues.
 
-MCP helps users **learn how FHE works, integrate supported encrypted calculations
-into applications, and explore their potential**. Start with a guided public
-lesson, then map your own use case to its computation, keys and result workflow.
-The public demo needs installation and host configuration. Confidential application
-integration also needs local encryption, key custody and authenticated service
-setup; browser WASM integration is planned. [From learning to building](docs/BUILD-WITH-AURA.md).
-
-The AI application is accessed separately; **this package does not run model
-inference**. Its executable tools provide encrypted numeric computation. Aura's
-confirmed FHE database and FHE-AI LLM inference applications are completed and
-available on request via **gen@afhe.io**. [中文说明](README.zh-CN.md).
+For the separate AI application, visit [AURA Chat](https://chat.afhe.io) or [request an evaluation](mailto:gen@afhe.io). Model inference and database evaluation are separate from this package.
 
 ## Install and connect
 
@@ -47,7 +29,7 @@ These buttons open instructions. Install [Node.js 20+](https://nodejs.org/en/dow
 then run these two commands in Terminal (macOS/Linux) or PowerShell (Windows):
 
 ```sh
-npm install -g @aurafhe/mcp@preview
+npm install -g @aurafhe/mcp@0.5.0-rc.8
 aura-fhe-mcp --config cursor --demo
 ```
 
@@ -57,7 +39,7 @@ settings into your app's MCP configuration and reconnect.
 computation engine or demo key setup is needed. Settings must be generated on the
 machine that runs the MCP; paths from a cloud workspace do not work on your laptop.
 
-Then ask:
+Try this prompt in the connected assistant.
 
 > What can I do with Aura? Show me the AI application first, then explain what I can run here.
 
@@ -73,15 +55,14 @@ This is release **0.5.0-rc.8**, an explicitly labelled preview. To pin it, insta
 `@aurafhe/mcp@0.5.0-rc.8`. To update an existing installation, run the installation
 command again, regenerate settings and fully restart your client.
 
-## What you can run here today
+## Operations that require a working coprocessor
 
 - Add, subtract, multiply and divide encrypted integers and floats.
 - Compose sums, products, float averages and weighted sums on the coprocessor.
 - Discover available operations, measure request latency and save encrypted results.
 - Explore application access and distinguish published benchmarks from live observations.
 
-Numeric arithmetic is a core FHE use case. Binary-operation support is a planned
-capability milestone; it is not required for numeric computation to be homomorphic.
+Numeric arithmetic is a core FHE use case. Binary operations are planned.
 An application uses these building blocks with its own input, key and output
 workflow. SQL, retrieval and model inference are not current MCP tools.
 [Tool reference](docs/PROTOCOL.md).
@@ -96,11 +77,11 @@ It handles identifiers for you. Ask questions or say “one step at a time.”
 The `aura_learn` MCP prompt starts this same lesson.
 
 The first example combines public totals 25 and 17. Expected sum: 42. The MCP
-returns encrypted data; the separate synthetic verifier checks actual numerical
+returns encrypted data. The separate synthetic verifier checks actual numerical
 results outside the conversation. Follow-up samples 7.5, 2.5 and 2 support an
 encrypted average. [Observed checks and reproduction](docs/VERIFICATION.md).
 
-**Public-sample demo:** Aura manages its demo keys and can decrypt its demo data.
+**Demo key custody** — AURA manages the demo keys and can decrypt demo data.
 Use public examples here. Confidential deployments need a verified key-custody
 and authorization design. Anything entered in your host assistant is visible to
 that assistant provider. [Security model](docs/SECURITY-MODEL.md).
@@ -111,12 +92,10 @@ Describe your application to the assistant using public or invented information.
 It can help map your task to available operations and explain the client/server
 configuration you need. [Integration steps and the path to simpler setup](docs/BUILD-WITH-AURA.md).
 
-The package contains the connection adapter, not the proprietary computation
-engine. It accepts no custom plaintext, secret keys or arbitrary file paths in
+The package contains the connection adapter. It accepts no custom plaintext, secret keys or arbitrary file paths in
 tool arguments. Operator-provisioned encrypted bundles require an authenticated
-compute-only deployment and separate recipient processing; this path is not
-Verified mode. The unpublished reference branch is a separate engineering fixture.
+compute-only deployment and separate recipient processing. This path has no verified production designation.
 
-[Application walkthrough](docs/AI-DEMO.md) · [Investor demo](docs/INVESTOR-DEMO.md) ·
+[Application walkthrough](docs/AI-DEMO.md) · [Release checks](https://github.com/aurafhe-official/mcp/blob/main/PUBLIC-RELEASE.md) ·
 [Architecture](docs/ARCHITECTURE.md) · [Verification](docs/VERIFICATION.md) ·
 [Security](SECURITY.md)
